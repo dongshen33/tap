@@ -67,7 +67,14 @@
   .row .dot{width:7px;height:7px;border-radius:50%;background:#4b5674;flex:0 0 auto}
   .row .dot.s{background:#5ce08f}.row .dot.f{background:#ff6b7a}.row .dot.r{background:#3f7bff}
   .row .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .row a{color:#8ea6e8;text-decoration:none;font-size:12.5px}
+  .row .more{color:#8ea6e8;font-size:12.5px;padding:2px 4px;cursor:pointer;flex:0 0 auto}
+  .row .more:active{opacity:.6}
+  .rowlog{
+    margin:0 0 6px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.06);
+    border-radius:10px;padding:8px 10px;
+    font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    color:#93a3c6;white-space:pre-wrap;word-break:break-all;text-align:left;
+  }
   .tools{display:flex;gap:10px;margin-top:14px;width:100%;max-width:460px}
   .tools button{
     flex:1;padding:11px 0;border-radius:12px;border:1px solid rgba(255,255,255,.11);
@@ -207,7 +214,7 @@
     return (function loop(){
       return findRun(sinceMs).then(function(run){
         if (!run) {
-          if (Date.now() - t0 > 40000) throw new Error("没找到刚触发的任务，去 GitHub 页面看看");
+          if (Date.now() - t0 > 40000) throw new Error("触发后 40 秒没看到任务，稍等一会儿点「刷新记录」看看");
           return sleep(1200).then(loop);
         }
         if (run.status === "completed") return run;
@@ -311,7 +318,7 @@
         var t;
         if (e.status === 401) t = '<span class="bad">令牌无效或已过期</span>\n<span class="dim">需要重新生成一个，用新链接打开</span>';
         else if (e.status === 403) t = '<span class="bad">被 GitHub 限流了</span>\n<span class="dim">等一分钟再点</span>';
-        else if (e.status === 404) t = '<span class="bad">找不到仓库或工作流</span>\n<span class="dim">检查 csu-dkp 是否还在</span>';
+        else if (e.status === 404) t = '<span class="bad">令牌看不到打卡仓库</span>\n<span class="dim">令牌权限缺了 repo，或者仓库改名了</span>';
         else t = '<span class="bad">没成功</span>\n<span class="dim">' + esc(e.message || e) + "</span>";
         setMsg(t);
       })
@@ -339,11 +346,29 @@
                     : (r.conclusion === "success" ? "成功" : "失败");
           var when = new Date(r.created_at);
           var ev = r.event === "schedule" ? "定时" : "手动";
-          return '<div class="row"><span class="dot ' + cls + '"></span>' +
+          return '<div class="row" data-run="' + r.id + '">' +
+                 '<span class="dot ' + cls + '"></span>' +
                  '<span class="t">' + pad(when.getMonth() + 1) + "-" + pad(when.getDate()) +
                  " " + hhmm(when) + " · " + ev + " · " + label + "</span>" +
-                 '<a href="' + r.html_url + '" target="_blank">详情</a></div>';
+                 '<span class="more">看日志</span></div>' +
+                 '<div class="rowlog hidden" id="lg-' + r.id + '"></div>';
         }).join("");
+        Array.prototype.forEach.call(runs.querySelectorAll(".more"), function(el){
+          el.addEventListener("click", function(){
+            var row = el.parentNode, id = row.getAttribute("data-run");
+            var box = document.getElementById("lg-" + id);
+            if (!box) return;
+            if (!box.classList.contains("hidden")) {
+              box.classList.add("hidden"); el.textContent = "看日志"; return;
+            }
+            box.classList.remove("hidden");
+            box.textContent = "读取中…"; el.textContent = "收起";
+            fetchLog(id).then(function(txt){
+              var lines = pickLines(txt);
+              box.textContent = lines.length ? lines.join("\n") : "这条没有可用输出";
+            });
+          });
+        });
       })
       .catch(function(){ runs.innerHTML = ""; });
   }
