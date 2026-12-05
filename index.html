@@ -349,12 +349,10 @@
   }
 
   /* ---------- 启动 ---------- */
-  token = readToken();
-  if (!token) {
-    sub.textContent = "第一次用：把令牌粘进来，只需一次";
-    setMsg('<span class="warn">还没绑定令牌</span>');
+  function askToken(){
+    if (document.getElementById("tokBox")) return;
     var box = document.createElement("div");
-    box.className = "tools";
+    box.className = "tools"; box.id = "tokBox";
     box.style.flexDirection = "column";
     box.innerHTML =
       '<input id="tokIn" placeholder="粘贴 ghp_… 或 github_pat_…" ' +
@@ -363,7 +361,6 @@
       'background:rgba(255,255,255,.06);color:#e8ecf8;font-size:14px">' +
       '<button id="tokOk" style="width:100%">保存</button>';
     $("msg").parentNode.appendChild(box);
-    btn.disabled = true;
     $("tokOk").addEventListener("click", function(){
       var v = parseToken($("tokIn").value);
       if (!v) { setMsg('<span class="bad">这个不像令牌</span>'); return; }
@@ -373,9 +370,26 @@
       setMsg("准备好了");
       loadRuns();
     });
+  }
+
+  token = readToken();
+  if (!token) {
+    sub.textContent = "第一次用：把令牌粘进来，只需一次";
+    setMsg('<span class="warn">还没绑定令牌</span>');
+    btn.disabled = true;
+    askToken();
   } else {
     loadRuns();
   }
+
+  // 连点标题 5 次 = 换令牌
+  var taps = 0, tapT = 0;
+  document.querySelector("h1").addEventListener("click", function(){
+    var now = Date.now();
+    if (now - tapT > 1200) taps = 0;
+    tapT = now; taps++;
+    if (taps >= 5) { taps = 0; askToken(); }
+  });
 
   btn.addEventListener("click", function(){ go(false); });
   $("btnStatus").addEventListener("click", function(){ go(true); });
