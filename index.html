@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="打卡">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png">
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;height:100%}
@@ -110,15 +110,39 @@
   var btn = $("btn"), msg = $("msg"), runs = $("runs"), sub = $("sub");
   var busy = false, token = "";
 
-  /* ---------- token ---------- */
+  /* ---------- token：fragment 传一次，之后存 localStorage + cookie 双保险 ---------- */
+  function getCookie(k){
+    var m = document.cookie.match(new RegExp("(?:^|; )" + k + "=([^;]*)"));
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+  function setCookie(k, v){
+    // 1 年，同站
+    document.cookie = k + "=" + encodeURIComponent(v) +
+      "; max-age=31536000; path=/; SameSite=Lax; Secure";
+  }
+  function saveToken(t){
+    try { localStorage.setItem(TOK_KEY, t); } catch(e){}
+    try { setCookie(TOK_KEY, t); } catch(e){}
+  }
+  function loadToken(){
+    try { var v = localStorage.getItem(TOK_KEY); if (v) return v; } catch(e){}
+    return getCookie(TOK_KEY) || "";
+  }
+  function parseToken(raw){
+    raw = String(raw || "").trim();
+    var m = raw.match(/[#&]t=([A-Za-z0-9_]+)/);
+    if (m) return m[1];
+    if (/^(ghp_|github_pat_|gho_)[A-Za-z0-9_]{10,}$/.test(raw)) return raw;
+    return "";
+  }
   function readToken(){
     var m = location.hash.match(/[#&]t=([A-Za-z0-9_]+)/);
     if (m) {
-      try { localStorage.setItem(TOK_KEY, m[1]); } catch(e){}
+      saveToken(m[1]);
       history.replaceState(null, "", location.pathname + location.search);
       return m[1];
     }
-    try { return localStorage.getItem(TOK_KEY) || ""; } catch(e){ return ""; }
+    return loadToken();
   }
 
   /* ---------- helpers ---------- */
@@ -210,11 +234,18 @@
     if (!text) return [];
     var out = [];
     text.split(/\r?\n/).forEach(function(line){
-      var s = line.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s*/, "").trim();
+      var s = line.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s*/, "")
+                 .replace(/\x1b\[[0-9;]*m/g, "")
+                 .trim();
       if (!s) return;
-      if (/^##\[(command|debug|endgroup)\]/.test(s)) return;
-      if (/^\s*(with:|env:|Run |shell:|python-version|Working directory)/.test(s)) return;
-      if (/\[(\d\d):(\d\d):(\d\d)\]/.test(s) || /退出码/.test(s)) out.push(s);
+      // 只要两种行：脚本自己打的时间戳行，以及“第 N 轮退出码 = X”
+      var stamped = /^\[\d\d:\d\d:\d\d\]\s*\S/.test(s);
+      var exitrow = /^第\s*\d+\s*轮退出码\s*=\s*-?\d+$/.test(s);
+      if (!stamped && !exitrow) return;
+      // 排除 bash 源码回显
+      if (/^(echo|\*\)|;;|if |then|fi$|for |done$|sleep )/.test(s)) return;
+      if (s.indexOf("$") >= 0 || s.indexOf("::error::") >= 0) return;
+      out.push(s);
     });
     return out.slice(-8);
   }
@@ -320,9 +351,28 @@
   /* ---------- 启动 ---------- */
   token = readToken();
   if (!token) {
-    sub.textContent = "需要用带令牌的链接打开一次";
-    setMsg('<span class="bad">还没绑定</span>\n<span class="dim">用我给你的那条链接打开一次，之后加书签就行</span>');
+    sub.textContent = "第一次用：把令牌粘进来，只需一次";
+    setMsg('<span class="warn">还没绑定令牌</span>');
+    var box = document.createElement("div");
+    box.className = "tools";
+    box.style.flexDirection = "column";
+    box.innerHTML =
+      '<input id="tokIn" placeholder="粘贴 ghp_… 或 github_pat_…" ' +
+      'autocapitalize="off" autocorrect="off" spellcheck="false" ' +
+      'style="width:100%;padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,.13);' +
+      'background:rgba(255,255,255,.06);color:#e8ecf8;font-size:14px">' +
+      '<button id="tokOk" style="width:100%">保存</button>';
+    $("msg").parentNode.appendChild(box);
     btn.disabled = true;
+    $("tokOk").addEventListener("click", function(){
+      var v = parseToken($("tokIn").value);
+      if (!v) { setMsg('<span class="bad">这个不像令牌</span>'); return; }
+      saveToken(v); token = v; box.remove();
+      btn.disabled = false;
+      sub.textContent = "点一下，剩下的它自己做完";
+      setMsg("准备好了");
+      loadRuns();
+    });
   } else {
     loadRuns();
   }
