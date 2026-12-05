@@ -128,6 +128,7 @@
   var $ = function(id){ return document.getElementById(id); };
   var btn = $("btn"), msg = $("msg"), runs = $("runs"), sub = $("sub");
   var busy = false, token = "";
+  var RAW_HREF = location.href;   // 进页面时的完整地址（含 #t=…），微信提示要用
 
   /* ---------- token：fragment 传一次，之后存 localStorage + cookie 双保险 ---------- */
   function getCookie(k){
@@ -463,15 +464,21 @@
     if (!box) return;
     box.classList.remove("hidden");
     box.innerHTML =
-      "<b>你在微信里打开的这个页面</b><br>" +
-      "微信的浏览器存不住登录状态，也没法「添加到主屏幕」，每次都要重新弄一遍。" +
-      "点右上角 <b>···</b> → <b>在 Safari 中打开</b>（或「在浏览器中打开」），只用做一次。" +
-      '<code id="wxUrl"></code>';
-    var u = location.origin + location.pathname + location.hash;
+      "<b>你在微信里打开的</b><br>" +
+      "微信的浏览器存不住登录状态，也没法「添加到主屏幕」。点右上角 <b>···</b> → " +
+      "<b>在 Safari 中打开</b>，只用做一次。下面这条链接长按复制过去：" +
+      '<code id="wxUrl"></code>' +
+      '<div style="margin-top:6px;font-size:12px;opacity:.75">' +
+      "要是复制麻烦，就在 Safari 里打开 <b>dongshen33.github.io/tap</b> 再点「从剪贴板粘贴」。</div>";
+    var u = RAW_HREF;
     var el = $("wxUrl");
     el.textContent = u;
     el.addEventListener("click", function(){
-      try { el.textContent = u; } catch(e){}
+      // 点一下选中，方便长按复制
+      try {
+        var rg = document.createRange(); rg.selectNodeContents(el);
+        var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+      } catch(e){}
     });
   }
 
