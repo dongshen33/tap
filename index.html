@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>一键打卡</title>
+<meta name="theme-color" content="#0b1020">
+<meta name="format-detection" content="telephone=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="打卡">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%}
+  body{
+    background:radial-gradient(120% 90% at 50% 0%,#16224a 0%,#0b1020 55%,#070a14 100%);
+    color:#e8ecf8;
+    font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    display:flex;flex-direction:column;align-items:center;
+    padding:calc(env(safe-area-inset-top) + 18px) 18px calc(env(safe-area-inset-bottom) + 22px);
+    min-height:100%;
+    user-select:none;
+  }
+  h1{font-size:17px;font-weight:600;letter-spacing:.5px;margin:0 0 2px;opacity:.92}
+  .sub{font-size:12.5px;color:#7f8aa8;margin-bottom:26px}
+  .stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%}
+  #btn{
+    width:min(64vw,236px);aspect-ratio:1;border-radius:50%;border:0;position:relative;
+    background:linear-gradient(160deg,#3f7bff 0%,#2a4fd6 48%,#5b34d6 100%);
+    color:#fff;font-size:clamp(22px,7.2vw,30px);font-weight:700;letter-spacing:2px;
+    box-shadow:0 18px 46px -12px rgba(63,123,255,.72),inset 0 1px 0 rgba(255,255,255,.28);
+    transition:transform .12s ease,box-shadow .2s ease,filter .2s ease;
+    cursor:pointer;touch-action:manipulation;
+  }
+  #btn:active{transform:scale(.955);box-shadow:0 10px 26px -10px rgba(63,123,255,.6)}
+  #btn[disabled]{filter:saturate(.35) brightness(.72);box-shadow:none;cursor:default}
+  #btn .spin{
+    display:none;position:absolute;inset:-6px;border-radius:50%;
+    border:3px solid rgba(255,255,255,.14);border-top-color:#fff;
+    animation:sp .9s linear infinite;
+  }
+  #btn.busy .spin{display:block}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  #msg{
+    margin-top:26px;min-height:74px;width:100%;max-width:420px;text-align:center;
+    font-size:15px;line-height:1.62;color:#cfd8ee;white-space:pre-wrap;word-break:break-word;
+  }
+  #msg .ok{color:#5ce08f;font-weight:600}
+  #msg .warn{color:#ffcc55;font-weight:600}
+  #msg .bad{color:#ff6b7a;font-weight:600}
+  #msg .dim{color:#7f8aa8;font-size:13px}
+  .logbox{
+    width:100%;max-width:460px;margin-top:6px;background:rgba(255,255,255,.045);
+    border:1px solid rgba(255,255,255,.075);border-radius:14px;padding:11px 13px;
+    font:12.5px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    color:#9fb0d4;text-align:left;white-space:pre-wrap;word-break:break-all;max-height:200px;overflow:auto;
+  }
+  .foot{width:100%;max-width:460px;margin-top:18px}
+  .row{
+    display:flex;align-items:center;gap:10px;padding:9px 2px;
+    border-top:1px solid rgba(255,255,255,.06);font-size:13px;color:#8e9ab8;
+  }
+  .row:first-child{border-top:0}
+  .row .dot{width:7px;height:7px;border-radius:50%;background:#4b5674;flex:0 0 auto}
+  .row .dot.s{background:#5ce08f}.row .dot.f{background:#ff6b7a}.row .dot.r{background:#3f7bff}
+  .row .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row a{color:#8ea6e8;text-decoration:none;font-size:12.5px}
+  .tools{display:flex;gap:10px;margin-top:14px;width:100%;max-width:460px}
+  .tools button{
+    flex:1;padding:11px 0;border-radius:12px;border:1px solid rgba(255,255,255,.11);
+    background:rgba(255,255,255,.05);color:#c3cde6;font-size:13.5px;cursor:pointer;
+  }
+  .tools button:active{background:rgba(255,255,255,.1)}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+  <h1>中南大学 · 一键打卡</h1>
+  <div class="sub" id="sub">点一下，剩下的它自己做完</div>
+
+  <div class="stage">
+    <button id="btn">打卡<span class="spin"></span></button>
+    <div id="msg">准备好了</div>
+  </div>
+
+  <div class="foot">
+    <div id="runs"></div>
+    <div class="tools">
+      <button id="btnStatus">只查状态</button>
+      <button id="btnRefresh">刷新记录</button>
+    </div>
+  </div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ====== 配置（改这里就行） ====== */
+  var OWNER = "dongshen33";
+  var REPO  = "csu-dkp";
+  var WF    = "dkp.yml";
+  var API   = "https://api.github.com";
+  var TOK_KEY = "dkp_tok_v1";
+  var POLL_MS = 3000, MAX_WAIT_MS = 150000;
+
+  var $ = function(id){ return document.getElementById(id); };
+  var btn = $("btn"), msg = $("msg"), runs = $("runs"), sub = $("sub");
+  var busy = false, token = "";
+
+  /* ---------- token ---------- */
+  function readToken(){
+    var m = location.hash.match(/[#&]t=([A-Za-z0-9_]+)/);
+    if (m) {
+      try { localStorage.setItem(TOK_KEY, m[1]); } catch(e){}
+      history.replaceState(null, "", location.pathname + location.search);
+      return m[1];
+    }
+    try { return localStorage.getItem(TOK_KEY) || ""; } catch(e){ return ""; }
+  }
+
+  /* ---------- helpers ---------- */
+  function setMsg(html){ msg.innerHTML = html; }
+  function pad(n){ return n < 10 ? "0" + n : "" + n; }
+  function hhmm(d){ return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function esc(s){ return String(s).replace(/[&<>]/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c]; }); }
+
+  function api(path, opt){
+    opt = opt || {};
+    var h = {
+      "Authorization": "Bearer " + token,
+      "Accept": "application/vnd.github+json"
+    };
+    if (opt.body) h["Content-Type"] = "application/json";
+    return fetch(API + path, {
+      method: opt.method || "GET",
+      headers: h,
+      body: opt.body ? JSON.stringify(opt.body) : undefined,
+      cache: "no-store"
+    }).then(function(r){
+      if (opt.raw) return r;
+      if (r.status === 204) return null;
+      return r.text().then(function(t){
+        var j = null;
+        try { j = t ? JSON.parse(t) : null; } catch(e){}
+        if (!r.ok) {
+          var err = new Error((j && j.message) || ("HTTP " + r.status));
+          err.status = r.status; err.json = j;
+          throw err;
+        }
+        return j;
+      });
+    });
+  }
+
+  function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+
+  /* ---------- 触发 ---------- */
+  function dispatch(statusOnly){
+    return api("/repos/" + OWNER + "/" + REPO + "/actions/workflows/" + WF + "/dispatches", {
+      method: "POST",
+      body: { ref: "main", inputs: { status_only: !!statusOnly } }
+    });
+  }
+
+  function findRun(sinceMs){
+    return api("/repos/" + OWNER + "/" + REPO + "/actions/runs?event=workflow_dispatch&per_page=8")
+      .then(function(d){
+        var list = (d && d.workflow_runs) || [];
+        for (var i = 0; i < list.length; i++) {
+          var t = Date.parse(list[i].created_at);
+          if (t >= sinceMs - 8000) return list[i];
+        }
+        return null;
+      });
+  }
+
+  function waitRun(sinceMs, onTick){
+    var t0 = Date.now();
+    return (function loop(){
+      return findRun(sinceMs).then(function(run){
+        if (!run) {
+          if (Date.now() - t0 > 40000) throw new Error("没找到刚触发的任务，去 GitHub 页面看看");
+          return sleep(1200).then(loop);
+        }
+        if (run.status === "completed") return run;
+        onTick && onTick(run);
+        if (Date.now() - t0 > MAX_WAIT_MS) return run;
+        return sleep(POLL_MS).then(loop);
+      });
+    })();
+  }
+
+  /* ---------- 日志 ---------- */
+  function fetchLog(runId){
+    return api("/repos/" + OWNER + "/" + REPO + "/actions/runs/" + runId + "/jobs")
+      .then(function(d){
+        var jobs = (d && d.jobs) || [];
+        if (!jobs.length) return "";
+        return api("/repos/" + OWNER + "/" + REPO + "/actions/jobs/" + jobs[0].id + "/logs", { raw: true })
+          .then(function(r){ return r.text(); });
+      })
+      .catch(function(){ return ""; });
+  }
+
+  function pickLines(text){
+    if (!text) return [];
+    var out = [];
+    text.split(/\r?\n/).forEach(function(line){
+      var s = line.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s*/, "").trim();
+      if (!s) return;
+      if (/^##\[(command|debug|endgroup)\]/.test(s)) return;
+      if (/^\s*(with:|env:|Run |shell:|python-version|Working directory)/.test(s)) return;
+      if (/\[(\d\d):(\d\d):(\d\d)\]/.test(s) || /退出码/.test(s)) out.push(s);
+    });
+    return out.slice(-8);
+  }
+
+  function describe(run, lines){
+    var joined = lines.join("\n");
+    if (/打卡成功/.test(joined)) return { cls:"ok",  text:"打卡成功" };
+    if (/已经打过/.test(joined)) return { cls:"ok",  text:"今天已经打过了" };
+    if (/还没到打卡时段|不在打卡时间/.test(joined)) return { cls:"warn", text:"还没到打卡时段" };
+    if (/短信验证|验证码/.test(joined)) return { cls:"warn", text:"需要人工验证一次" };
+    if (/学号或密码不对|用户名或者密码有误/.test(joined)) return { cls:"bad", text:"账号或密码不对" };
+    if (run && run.conclusion === "success") return { cls:"ok", text:"完成" };
+    if (run && run.conclusion === "failure") return { cls:"bad", text:"失败" };
+    return { cls:"warn", text:(run && run.conclusion) || "未知状态" };
+  }
+
+  /* ---------- 主流程 ---------- */
+  function go(statusOnly){
+    if (busy) return;
+    if (!token) {
+      setMsg('<span class="bad">没有令牌</span>\n<span class="dim">用带 #t=… 的链接打开一次即可</span>');
+      return;
+    }
+    busy = true;
+    btn.disabled = true; btn.classList.add("busy");
+    btn.firstChild.nodeValue = statusOnly ? "查询中" : "提交中";
+    setMsg('<span class="dim">正在唤醒 GitHub 上的任务…</span>');
+
+    var t0 = Date.now();
+    var timer = setInterval(function(){
+      var s = Math.round((Date.now() - t0) / 1000);
+      if (s > 3 && busy) {
+        setMsg('<span class="dim">' + (statusOnly ? "正在查询打卡状态" : "正在登录学校系统并提交") +
+               "…\n已用 " + s + " 秒，通常 20–40 秒</span>");
+      }
+    }, 1000);
+
+    dispatch(statusOnly)
+      .then(function(){ return waitRun(t0 - 2000); })
+      .then(function(run){
+        if (run.status !== "completed") {
+          return { run: run, lines: [], timeout: true };
+        }
+        return fetchLog(run.id).then(function(txt){
+          return { run: run, lines: pickLines(txt), timeout: false };
+        });
+      })
+      .then(function(res){
+        clearInterval(timer);
+        var d = describe(res.run, res.lines);
+        var head = '<span class="' + d.cls + '">' + esc(d.text) + "</span>";
+        if (res.timeout) {
+          head = '<span class="warn">还在跑</span>\n<span class="dim">已经超过 2 分半，去 GitHub 看结果</span>';
+        }
+        var detail = res.lines.length
+          ? '<div class="logbox">' + esc(res.lines.join("\n")) + "</div>"
+          : "";
+        setMsg(head + detail);
+        loadRuns();
+      })
+      .catch(function(e){
+        clearInterval(timer);
+        var t;
+        if (e.status === 401) t = '<span class="bad">令牌无效或已过期</span>\n<span class="dim">需要重新生成一个，用新链接打开</span>';
+        else if (e.status === 403) t = '<span class="bad">被 GitHub 限流了</span>\n<span class="dim">等一分钟再点</span>';
+        else if (e.status === 404) t = '<span class="bad">找不到仓库或工作流</span>\n<span class="dim">检查 csu-dkp 是否还在</span>';
+        else t = '<span class="bad">没成功</span>\n<span class="dim">' + esc(e.message || e) + "</span>";
+        setMsg(t);
+      })
+      .then(function(){
+        busy = false;
+        btn.disabled = false; btn.classList.remove("busy");
+        btn.firstChild.nodeValue = "打卡";
+      });
+  }
+
+  /* ---------- 最近记录 ---------- */
+  function loadRuns(){
+    if (!token) {
+      runs.innerHTML = '<div class="row"><span class="dot"></span><span class="t">还没有配置令牌</span></div>';
+      return;
+    }
+    api("/repos/" + OWNER + "/" + REPO + "/actions/runs?per_page=5")
+      .then(function(d){
+        var list = (d && d.workflow_runs) || [];
+        if (!list.length) { runs.innerHTML = ""; return; }
+        runs.innerHTML = list.map(function(r){
+          var cls = r.status !== "completed" ? "r"
+                  : (r.conclusion === "success" ? "s" : "f");
+          var label = r.status !== "completed" ? "进行中"
+                    : (r.conclusion === "success" ? "成功" : "失败");
+          var when = new Date(r.created_at);
+          var ev = r.event === "schedule" ? "定时" : "手动";
+          return '<div class="row"><span class="dot ' + cls + '"></span>' +
+                 '<span class="t">' + pad(when.getMonth() + 1) + "-" + pad(when.getDate()) +
+                 " " + hhmm(when) + " · " + ev + " · " + label + "</span>" +
+                 '<a href="' + r.html_url + '" target="_blank">详情</a></div>';
+        }).join("");
+      })
+      .catch(function(){ runs.innerHTML = ""; });
+  }
+
+  /* ---------- 启动 ---------- */
+  token = readToken();
+  if (!token) {
+    sub.textContent = "需要用带令牌的链接打开一次";
+    setMsg('<span class="bad">还没绑定</span>\n<span class="dim">用我给你的那条链接打开一次，之后加书签就行</span>');
+    btn.disabled = true;
+  } else {
+    loadRuns();
+  }
+
+  btn.addEventListener("click", function(){ go(false); });
+  $("btnStatus").addEventListener("click", function(){ go(true); });
+  $("btnRefresh").addEventListener("click", loadRuns);
+})();
+</script>
+</body>
+</html>
