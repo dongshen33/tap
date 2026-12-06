@@ -66,6 +66,7 @@
   .row:first-child{border-top:0}
   .row .dot{width:7px;height:7px;border-radius:50%;background:#4b5674;flex:0 0 auto}
   .row .dot.s{background:#5ce08f}.row .dot.f{background:#ff6b7a}.row .dot.r{background:#3f7bff}
+  .row .dot.w{background:#f2c14e}
   .row .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .row .more{color:#8ea6e8;font-size:12.5px;padding:2px 4px;cursor:pointer;flex:0 0 auto}
   .row .more:active{opacity:.6}
@@ -295,6 +296,7 @@
     if (/还没到打卡时段|不在打卡时间/.test(joined)) return { cls:"warn", text:"还没到打卡时段" };
     if (/短信验证|验证码/.test(joined)) return { cls:"warn", text:"需要人工验证一次" };
     if (/学号或密码不对|用户名或者密码有误/.test(joined)) return { cls:"bad", text:"账号或密码不对" };
+    if (run && run.conclusion === "cancelled") return { cls:"warn", text:"被打断了" };
     if (run && run.conclusion === "success") return { cls:"ok", text:"完成" };
     if (run && run.conclusion === "failure") return { cls:"bad", text:"失败" };
     return { cls:"warn", text:(run && run.conclusion) || "未知状态" };
@@ -372,9 +374,11 @@
         if (!list.length) { runs.innerHTML = ""; return; }
         runs.innerHTML = list.map(function(r){
           var cls = r.status !== "completed" ? "r"
-                  : (r.conclusion === "success" ? "s" : "f");
+                  : (r.conclusion === "success" ? "s"
+                    : (r.conclusion === "cancelled" ? "w" : "f"));
           var label = r.status !== "completed" ? "进行中"
-                    : (r.conclusion === "success" ? "成功" : "失败");
+                    : (r.conclusion === "success" ? "成功"
+                      : (r.conclusion === "cancelled" ? "被打断" : "失败"));
           var when = new Date(r.created_at);
           var ev = r.event === "schedule" ? "定时" : "手动";
           return '<div class="row" data-run="' + r.id + '">' +
