@@ -293,7 +293,7 @@
     var joined = lines.join("\n");
     if (/打卡成功/.test(joined)) return { cls:"ok",  text:"打卡成功" };
     if (/已经打过/.test(joined)) return { cls:"ok",  text:"今天已经打过了" };
-    if (/还没到打卡时段|不在打卡时间/.test(joined)) return { cls:"warn", text:"还没到打卡时段" };
+    if (/还没到打卡时段|不在打卡时间|未到打卡时间/.test(joined)) return { cls:"warn", text:"没打·不在时段" };
     if (/短信验证|验证码/.test(joined)) return { cls:"warn", text:"需要人工验证一次" };
     if (/学号或密码不对|用户名或者密码有误/.test(joined)) return { cls:"bad", text:"账号或密码不对" };
     if (run && run.conclusion === "cancelled") return { cls:"warn", text:"被打断了" };
@@ -363,6 +363,17 @@
   }
 
   /* ---------- 最近记录 ---------- */
+  // 结论（success/failure）只说明「这个任务跑完没」，不代表真的打上了：
+  // 不在时段时脚本退出码 2、任务照样是绿的。所以渲染完再拉一次日志，
+  // 按里面的话把标签改写成真实结果。
+  function relabel(r, row, lines){
+    if (!lines || !lines.length) return;
+    var d = describe(r, lines);
+    var dot = row.querySelector(".dot"), t = row.querySelector(".t");
+    if (dot) dot.className = "dot " + (d.cls === "ok" ? "s" : (d.cls === "bad" ? "f" : "w"));
+    if (t) t.textContent = row.getAttribute("data-base") + " · " + d.text;
+  }
+
   function loadRuns(){
     if (!token) {
       runs.innerHTML = '<div class="row"><span class="dot"></span><span class="t">还没有配置令牌</span></div>';
@@ -381,10 +392,10 @@
                       : (r.conclusion === "cancelled" ? "被打断" : "失败"));
           var when = new Date(r.created_at);
           var ev = r.event === "schedule" ? "定时" : "手动";
-          return '<div class="row" data-run="' + r.id + '">' +
+          var base = pad(when.getMonth() + 1) + "-" + pad(when.getDate()) + " " + hhmm(when) + " · " + ev;
+          return '<div class="row" data-run="' + r.id + '" data-base="' + base + '">' +
                  '<span class="dot ' + cls + '"></span>' +
-                 '<span class="t">' + pad(when.getMonth() + 1) + "-" + pad(when.getDate()) +
-                 " " + hhmm(when) + " · " + ev + " · " + label + "</span>" +
+                 '<span class="t">' + base + " · " + label + "</span>" +
                  '<span class="more">看日志</span></div>' +
                  '<div class="rowlog hidden" id="lg-' + r.id + '"></div>';
         }).join("");
@@ -402,6 +413,15 @@
               var lines = pickLines(txt);
               box.textContent = lines.length ? lines.join("\n") : "这条没有可用输出";
             });
+          });
+        });
+        // 把每条已完成任务的标签换成日志里的真实结果（并行拉，失败就保持原样）
+        list.forEach(function(r){
+          if (r.status !== "completed") return;
+          var row = runs.querySelector('.row[data-run="' + r.id + '"]');
+          if (!row) return;
+          fetchLog(r.id).then(function(txt){
+            relabel(r, row, pickLines(txt));
           });
         });
       })
