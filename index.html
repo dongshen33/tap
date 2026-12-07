@@ -302,8 +302,47 @@
     return { cls:"warn", text:(run && run.conclusion) || "未知状态" };
   }
 
+  /* ---------- 兜底：打开页面发现今天还没打，就自动补一次 ---------- */
+  // GitHub 的定时实测很不可靠（被推迟 9 小时、或被整天丢掉），
+  // 所以页面自己当最后一道保险：只要在打卡时段内、且今天确实没打上，
+  // 打开页面就自动提交一次。同一天只自动来一次，避免反复开页面刷任务。
+  function ymd(d){ return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()); }
+  function inWindow(){
+    var n = new Date(), m = n.getHours() * 60 + n.getMinutes();
+    return m >= 20 * 60 && m <= 23 * 60 + 30;   // 20:00 - 23:30
+  }
+  function doneToday(list){
+    // 只要今天有任意一条 run 的日志里出现「打卡成功 / 已经打过」，就算打上了
+    var tk = ymd(new Date()), hit = false;
+    var jobs = [];
+    list.forEach(function(r){
+      if (r.status !== "completed") return;
+      if (ymd(new Date(r.created_at)) !== tk) return;
+      jobs.push(fetchLog(r.id).then(function(txt){
+        var j = pickLines(txt).join("\n");
+        if (/打卡成功|已经打过/.test(j)) hit = true;
+      }));
+    });
+    return Promise.all(jobs).then(function(){ return hit; });
+  }
+  function autoCheck(){
+    if (!token) return;
+    var key = "dkp_auto_" + ymd(new Date());
+    try { if (localStorage.getItem(key)) return; } catch(e){}
+    api("/repos/" + OWNER + "/" + REPO + "/actions/runs?per_page=6")
+      .then(function(d){
+        var list = (d && d.workflow_runs) || [];
+        return doneToday(list).then(function(hit){
+          if (hit || !inWindow()) return;
+          try { localStorage.setItem(key, "1"); } catch(e){}
+          go(false, "定时没打上，正在自动补一次");
+        });
+      })
+      .catch(function(){});
+  }
+
   /* ---------- 主流程 ---------- */
-  function go(statusOnly){
+  function go(statusOnly, why){
     if (busy) return;
     if (!token) {
       setMsg('<span class="bad">没有令牌</span>\n<span class="dim">用带 #t=… 的链接打开一次即可</span>');
@@ -312,7 +351,7 @@
     busy = true;
     btn.disabled = true; btn.classList.add("busy");
     btn.firstChild.nodeValue = statusOnly ? "查询中" : "提交中";
-    setMsg('<span class="dim">正在唤醒 GitHub 上的任务…</span>');
+    setMsg('<span class="dim">' + (why ? esc(why) + "<br>" : "") + "正在唤醒 GitHub 上的任务…</span>");
 
     var t0 = Date.now();
     var timer = setInterval(function(){
@@ -470,6 +509,7 @@
       sub.textContent = "点一下，剩下的它自己做完";
       setMsg("准备好了");
       loadRuns();
+      autoCheck();
     });
     $("tokIn").addEventListener("keydown", function(e){
       if (e.key === "Enter") $("tokOk").click();
@@ -515,6 +555,7 @@
     askToken();
   } else {
     loadRuns();
+    autoCheck();
   }
 
   // 连点标题 5 次 = 换令牌
